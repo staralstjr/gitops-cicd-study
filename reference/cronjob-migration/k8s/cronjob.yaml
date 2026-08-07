@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cronjob-example
+spec:
+  schedule: "*/5 * * * *"          # 5분마다 (테스트용)
+  concurrencyPolicy: Forbid        # 이전 실행 중이면 스킵 (concept-08의 flock 대체)
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0              # 실패 시 재시도 횟수
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: cronjob-example
+              image: cronjob-example:latest
+              imagePullPolicy: Never       # ★ 로컬 이미지 사용 (레지스트리에서 안 받아옴)
+              env:
+                - name: JOB_MESSAGE
+                  value: "hello from kubernetes"
