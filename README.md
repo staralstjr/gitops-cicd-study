@@ -101,3 +101,4 @@
 | [concept-05-kubernetes-resources.md](docs/concept-05-kubernetes-resources.md) | Pod · Deployment · Service · ConfigMap · Secret/SealedSecret · AWS 대응표 |
 | [concept-06-kustomize.md](docs/concept-06-kustomize.md) | Kustomize · base+overlay · 이미지 태그 치환(Phase 2 핵심) · Argo CD 연결 |
 | [concept-07-github-actions-ci-design.md](docs/concept-07-github-actions-ci-design.md) | GitHub Actions CI 자동화 **설계 탐구**(학습용) · SHA 태그 · Phase 1/2 · 자동화 판단 |
+| [concept-08-k8s-cronjob-migration.md](docs/concept-08-k8s-cronjob-migration.md) | **VM cron → K8s CronJob 이관** · Job/Pod · concurrencyPolicy · timeZone · GitOps 배포 |
