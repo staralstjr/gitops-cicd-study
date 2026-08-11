@@ -63,6 +63,59 @@ kubectl logs job/manual-test
 
 ---
 
+## 설정 주입 (ConfigMap · Secret · SealedSecret)
+
+설정은 이미지에 굽지 않고 **실행 시점에 주입**한다 (build once, inject at runtime).
+
+- **ConfigMap** — 비민감 설정(예: `JOB_MESSAGE`). 커밋 가능 → `k8s/configmap.yaml`
+- **Secret** — 민감 값(API 키·비밀번호·토큰). 이미지·매니페스트에 평문으로 두지 않는다.
+
+CronJob은 `envFrom`으로 둘을 주입받는다:
+```yaml
+envFrom:
+  - configMapRef: { name: cronjob-example-config }
+  - secretRef:    { name: cronjob-example-secret }
+```
+
+### Secret 제공 — 두 가지 방법
+
+**① 로컬/개발 — `kubectl create secret`** (파일로 커밋하지 않음)
+```bash
+kubectl create secret generic cronjob-example-secret \
+  --from-literal=DUMMY_API_KEY=<value>
+```
+
+**② 운영/GitOps — SealedSecret** (암호화해서 커밋)
+
+일반 Secret은 base64일 뿐 암호화가 아니므로 git에 올리면 위험하다.
+`kubeseal`로 암호화한 **SealedSecret**만 커밋한다.
+
+```bash
+# 1) 컨트롤러 설치 (클러스터 내 복호화 담당)
+kubectl apply -f https://github.com/bitnami-labs/sealed-secrets/releases/latest/download/controller.yaml
+# 2) kubeseal 설치
+brew install kubeseal
+# 3) 평문 Secret(임시) → 암호화
+kubectl create secret generic cronjob-example-secret \
+  --from-literal=DUMMY_API_KEY=<value> --dry-run=client -o yaml > /tmp/secret.yaml
+kubeseal --format yaml < /tmp/secret.yaml > k8s/sealed-secret.yaml   # 커밋 안전
+# 4) 적용 → 컨트롤러가 실제 Secret 자동 생성
+kubectl apply -f k8s/sealed-secret.yaml
+kubectl get secret cronjob-example-secret     # 자동 생성 확인
+```
+
+```
+평문 Secret ──kubeseal(암호화)──▶ SealedSecret (커밋 안전)
+                                     │ 클러스터 내부
+                                     ▼
+                          컨트롤러가 복호화 → 실제 Secret → Pod 주입
+```
+
+> 회사 클러스터에선 컨트롤러가 별도 네임스페이스에 있을 수 있어
+> `kubeseal --controller-namespace=<ns> --controller-name=<name>` 로 지정한다.
+
+---
+
 ## 트러블슈팅 기록
 
 ### 문제: `ErrImageNeverPull`
@@ -101,6 +154,7 @@ kind load docker-image cronjob-example:latest --name devcluster
 | Docker | 이미지 빌드·실행 |
 | **kind** | 로컬 쿠버네티스 클러스터 (`kind load`로 로컬 이미지 주입) |
 | kubectl | 클러스터 제어 (apply / get / logs / create job) |
+| **kubeseal** + Sealed Secrets 컨트롤러 | 시크릿을 암호화해 git에 안전하게 커밋 (운영 GitOps 방식) |
 
 ---
 
