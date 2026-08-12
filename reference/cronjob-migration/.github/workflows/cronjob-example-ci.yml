@@ -3,9 +3,6 @@ name: Build and Push (cronjob-example)
 on:
   push:
     branches: [main, feat/k8sDistribution] # 배포 브랜치
-    paths:
-      - "reference/cronjob-migration/app/**"
-      - "reference/cronjob-migration/Dockerfile"
   workflow_dispatch:  # 수동 실행
 
 env:
