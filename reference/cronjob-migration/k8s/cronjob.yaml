@@ -9,7 +9,7 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 0              # 실패 시 재시도 횟수
+      backoffLimit: 2              # 실패 시 재시도 횟수
       template:
         spec:
           restartPolicy: Never
