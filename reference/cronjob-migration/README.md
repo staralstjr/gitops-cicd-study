@@ -8,6 +8,37 @@ VM(crontab)에서 돌던 **스케줄 배치 작업**을 쿠버네티스 **CronJo
 
 ---
 
+## 이 작업은 무엇이며, 왜 Argo CD에 연결하는가
+
+### 무엇을 하는가
+서버(VM)의 `crontab`으로 실행되던 **스케줄 배치 작업**을, 쿠버네티스에서 실행되도록 옮기고
+**Argo CD(GitOps)** 로 배포한다. 구체적으로:
+
+1. 작업 코드를 **컨테이너 이미지**로 패키징한다.
+2. 쿠버네티스 **CronJob** 리소스로 "언제·어떻게 실행할지"를 선언한다.
+3. 설정을 **ConfigMap**(비민감) / **Secret**(민감, SealedSecret으로 암호화)으로 분리한다.
+4. 이 매니페스트들을 **Git 저장소**에 저장한다.
+5. **Argo CD** 가 저장소를 감시하여, 클러스터를 Git에 선언된 상태와 일치시킨다.
+
+### 왜 Argo CD에 연결하는가
+Argo CD가 없으면, 사람이 `kubectl apply`를 수동으로 실행해 배포한다. 이 방식의 문제:
+
+- **배포 상태의 단일 기준이 없다** — 누가 언제 무엇을 apply 했는지 기록이 없어, 지금 클러스터에 무엇이 떠 있는지 정확히 알기 어렵다.
+- **수동이라 실수·누락이 생긴다** — 올바른 파일을 올바른 클러스터에 적용하는 것을 매번 사람이 챙겨야 한다.
+- **드리프트를 감지·교정하지 못한다** — 누군가 클러스터를 직접 변경해도 알아채거나 되돌릴 수 없다.
+- **자동화가 없다** — 모든 변경에 사람의 명령이 필요하다.
+
+Argo CD는 **Git을 유일한 기준(single source of truth)** 으로 삼고, 클러스터를 그 상태에 **지속적으로 일치**시켜 이 문제들을 해결한다:
+
+- **자동 배포** — 매니페스트를 커밋·푸시하면 Argo CD가 변경을 감지해 클러스터에 반영한다.
+- **자가 교정(self-heal)** — 클러스터가 Git과 달라지면 감지하고 Git 상태로 되돌린다.
+- **추적·감사 가능** — 모든 배포 변경이 Git 커밋 이력으로 남는다(누가·언제·무엇을).
+- **최소 접근** — 배포가 "Git을 바꾸는 것"이 되므로, 클러스터에 직접 접근할 필요가 줄어든다.
+
+정리하면, **배포를 선언적·자동화·추적가능·자가수정 방식으로 만들기 위해** Argo CD를 연결한다.
+
+---
+
 ## 구성
 
 ```
@@ -63,6 +94,59 @@ kubectl logs job/manual-test
 
 ---
 
+## 설정 주입 (ConfigMap · Secret · SealedSecret)
+
+설정은 이미지에 굽지 않고 **실행 시점에 주입**한다 (build once, inject at runtime).
+
+- **ConfigMap** — 비민감 설정(예: `JOB_MESSAGE`). 커밋 가능 → `k8s/configmap.yaml`
+- **Secret** — 민감 값(API 키·비밀번호·토큰). 이미지·매니페스트에 평문으로 두지 않는다.
+
+CronJob은 `envFrom`으로 둘을 주입받는다:
+```yaml
+envFrom:
+  - configMapRef: { name: cronjob-example-config }
+  - secretRef:    { name: cronjob-example-secret }
+```
+
+### Secret 제공 — 두 가지 방법
+
+**① 로컬/개발 — `kubectl create secret`** (파일로 커밋하지 않음)
+```bash
+kubectl create secret generic cronjob-example-secret \
+  --from-literal=DUMMY_API_KEY=<value>
+```
+
+**② 운영/GitOps — SealedSecret** (암호화해서 커밋)
+
+일반 Secret은 base64일 뿐 암호화가 아니므로 git에 올리면 위험하다.
+`kubeseal`로 암호화한 **SealedSecret**만 커밋한다.
+
+```bash
+# 1) 컨트롤러 설치 (클러스터 내 복호화 담당)
+kubectl apply -f https://github.com/bitnami-labs/sealed-secrets/releases/latest/download/controller.yaml
+# 2) kubeseal 설치
+brew install kubeseal
+# 3) 평문 Secret(임시) → 암호화
+kubectl create secret generic cronjob-example-secret \
+  --from-literal=DUMMY_API_KEY=<value> --dry-run=client -o yaml > /tmp/secret.yaml
+kubeseal --format yaml < /tmp/secret.yaml > k8s/sealed-secret.yaml   # 커밋 안전
+# 4) 적용 → 컨트롤러가 실제 Secret 자동 생성
+kubectl apply -f k8s/sealed-secret.yaml
+kubectl get secret cronjob-example-secret     # 자동 생성 확인
+```
+
+```
+평문 Secret ──kubeseal(암호화)──▶ SealedSecret (커밋 안전)
+                                     │ 클러스터 내부
+                                     ▼
+                          컨트롤러가 복호화 → 실제 Secret → Pod 주입
+```
+
+> 회사 클러스터에선 컨트롤러가 별도 네임스페이스에 있을 수 있어
+> `kubeseal --controller-namespace=<ns> --controller-name=<name>` 로 지정한다.
+
+---
+
 ## 트러블슈팅 기록
 
 ### 문제: `ErrImageNeverPull`
@@ -101,6 +185,7 @@ kind load docker-image cronjob-example:latest --name devcluster
 | Docker | 이미지 빌드·실행 |
 | **kind** | 로컬 쿠버네티스 클러스터 (`kind load`로 로컬 이미지 주입) |
 | kubectl | 클러스터 제어 (apply / get / logs / create job) |
+| **kubeseal** + Sealed Secrets 컨트롤러 | 시크릿을 암호화해 git에 안전하게 커밋 (운영 GitOps 방식) |
 
 ---
 

@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# 이 메니페스트들을 한 배포 단위로 묶는다
+resources:
+  - configmap.yaml
+  - sealed-secret.yaml
+  - cronjob.yaml
+
+# 이미지 태그를 여기서 관리
+# 실무에서는 CI가 이 newTag를 커밋하면서 SHA로 자동 갱신한다.
+# -> ArgoCD가 감지해서 자동으로 배포한다.
+images:
+  - name: cronjob-example
+    newTag: latest
+    

@@ -9,7 +9,7 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 0              # 실패 시 재시도 횟수
+      backoffLimit: 2              # 실패 시 재시도 횟수
       template:
         spec:
           restartPolicy: Never
@@ -17,6 +17,8 @@ spec:
             - name: cronjob-example
               image: cronjob-example:latest
               imagePullPolicy: Never       # ★ 로컬 이미지 사용 (레지스트리에서 안 받아옴)
-              env:
-                - name: JOB_MESSAGE
-                  value: "hello from kubernetes"
+              envFrom:                   # 환경변수 설정 (ConfigMap/Secret에서 가져옴)
+                - configMapRef:
+                    name: cronjob-example-config
+                - secretRef:
+                    name: cronjob-example-secret
