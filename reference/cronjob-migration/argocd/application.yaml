@@ -6,8 +6,8 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-username/your-repo.git
-    targetRevision: main
+    repoURL: https://github.com/staralstjr/gitops-cicd-study.git
+    targetRevision: feat/k8sDistribution
     path: reference/cronjob-migration/k8s
   destination:
     server: https://kubernetes.default.svc
