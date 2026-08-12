@@ -1,0 +1,45 @@
+name: Build and Push (cronjob-example)
+
+on:
+  push:
+    branches: [main, feat/k8sDistribution] # 배포 브랜치
+    paths:
+      - "reference/cronjob-migration/app/**"
+      - "reference/cronjob-migration/Dockerfile"
+  workflow_dispatch:  # 수동 실행
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository}}/cronjob-example
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # GHCR push 권한
+    steps:
+      - uses: actions/checkout@v4
+    
+      - name: Set short SHA
+        id: vars
+        run: echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }} # 자동 제공, 별도 시크릿 불필요
+      
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with: 
+          context: reference/cronjob-migration
+          platform: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.vars.outputs.short_sha }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
